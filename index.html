@@ -273,7 +273,7 @@ let T = 0, paused = false, shake = 0, flashW = 0, flashR = 0, coinPulseAt = 0;
 let P = null, L = null, boss = null;
 let bullets = [], missiles = [], ebul = [], enemies = [], coins = [], parts = [];
 
-const newUp = () => ({ damage: 1, rate: 1, cannons: 1, missiles: 1, hull: 1, shield: 1, thrust: 1, fcoin: 1 });
+const newUp = () => ({ damage: 1, rate: 1, cannons: 1, missiles: 1, hull: 1, shield: 1, thrust: 1, magnet: 1 });
 
 // Atributos por nível de upgrade (1 a 10)
 const dmgOf   = l => Math.round(10 * (1 + (l - 1) * .4));
@@ -284,9 +284,11 @@ const hpOf    = l => 100 + (l - 1) * 30;
 const shOf    = l => 15 + (l - 1) * 15;
 const regenOf = l => 3 + (l - 1) * 2;
 const spdOf   = l => 560 + (l - 1) * 45;
-const magOf   = l => 60 + (l - 1) * 18;
+const magOf   = l => 50 + (l - 1) * 28;                    // alcance do ímã de Fcoins (nível 10 = 302)
 const costOf  = l => Math.round(65 * Math.pow(1.42, l - 1) / 5) * 5;
-const coinMultOf = l => 1 + (l - 1) * .15;                 // multiplicador de Fcoins: ×1.00 até ×2.35
+const pullOf = l => 260 + (l - 1) * 60;                    // velocidade com que o ímã puxa as moedas
+// A cada 10 fases a vida de TODOS os inimigos (asteroides, aliens e chefões) dá um salto de +60%
+const tierHp = () => 1 + Math.floor(S.level / 10) * .6;
 
 const CANNON_NAMES = ['Canhão único', 'Tiro duplo', 'Tiro triplo', 'Triplo + laterais', 'Espalhado ×5',
                       'Espalhado ×5 + duplo', 'Espalhado ×7', 'Espalhado ×7 + duplo', 'Espalhado ×9', 'Tempestade ×13'];
@@ -321,8 +323,8 @@ const U = {
   missiles: { grp: 0, icon: '🚀', name: 'Mísseis Teleguiados', fx: l => l < 2 ? 'Desativado' : `${missN(l)}× a cada ${missInt(l).toFixed(1)}s` },
   hull:     { grp: 1, icon: '🛡️', name: 'Blindagem do Casco',  fx: l => hpOf(l) + ' HP' },
   shield:   { grp: 1, icon: '🔷', name: 'Escudo de Energia',   fx: l => shOf(l) + ' · +' + regenOf(l).toFixed(0) + '/s' },
-  thrust:   { grp: 1, icon: '🔥', name: 'Propulsores',         fx: l => `Vel ${spdOf(l)} · Ímã ${magOf(l)}` },
-  fcoin:    { grp: 2, icon: '💰', name: 'Coletor de Fcoins',   fx: l => '×' + coinMultOf(l).toFixed(2) + ' Fcoins obtidas' }
+  thrust:   { grp: 1, icon: '🔥', name: 'Propulsores',         fx: l => `Velocidade ${spdOf(l)}` },
+  magnet:   { grp: 2, icon: '🧲', name: 'Ímã de Fcoins',       fx: l => `Alcance ${magOf(l)} · Atração ${pullOf(l)}` }
 };
 
 /* ============================================================
@@ -905,14 +907,14 @@ function updatePlayer(dt) {
    ============================================================ */
 const ALIEN = {
   scout:   { hp: 22,  r: 18, coin: 1, fire: 2.2, score: 100, hue: 320, shield: 0 },
-  fighter: { hp: 45,  r: 24, coin: 2, fire: 1.5, score: 180, hue: 130, shield: 0 },
-  tank:    { hp: 120, r: 36, coin: 3, fire: 2.2, score: 400, hue: 28,  shield: 70 }
+  fighter: { hp: 45,  r: 24, coin: 1, fire: 1.5, score: 180, hue: 130, shield: 0 },
+  tank:    { hp: 120, r: 36, coin: 2, fire: 2.2, score: 400, hue: 28,  shield: 70 }
 };
-const hpScale = () => 1 + (S.level - 1) * .38;
+const hpScale = () => (1 + (S.level - 1) * .38) * tierHp();
 const foeDmg = () => 10 + S.level * 2.2;
 
 function makeAsteroid(size, x, y, vx, vy) {
-  const r = [0, 15, 27, 44][size], sc = 1 + (S.level - 1) * .35;
+  const r = [0, 15, 27, 44][size], sc = (1 + (S.level - 1) * .35) * tierHp();
   const hp = [0, 16, 34, 70][size] * sc;
   const spr = SPR.ast[size][rint(0, 5)];
   const e = { kind: 'ast', size, x, y, vx, vy, r, hp, maxHp: hp, rot: rnd(0, TAU), vr: rnd(-1.5, 1.5), sprite: spr, flash: 0, sflash: 0,
@@ -1012,7 +1014,7 @@ function updateEnemies(dt) {
 function spawnBoss() {
   const lv = S.level, tier = Math.floor(lv / 3) - 1;
   const hue = [350, 275, 165, 28][((tier % 4) + 4) % 4];
-  const hp = 700 + lv * 350, shield = hp * .15;
+  const hp = (700 + lv * 350) * tierHp(), shield = hp * .15;
   boss = { kind: 'boss', x: W / 2, y: -150, hp, maxHp: hp, shield, maxShield: shield, hue, state: 'enter', t: 0,
            a1: 1.2, a2: 2.4, a3: 0, spin: 0, flash: 0, sflash: 0, dyingT: 0, boomT: 0 };
   E.bossBar.style.display = 'block';
@@ -1069,7 +1071,7 @@ function updateBoss(dt) {
     if (b.dyingT <= 0) {
       boom(b.x, b.y, 170, WHITE, GREY);
       flashW = 1; shake = 24;
-      dropCoins(b.x, b.y, 14, 130);
+      dropCoins(b.x, b.y, 8, 130);
       S.score += 3000 + S.level * 500;
       boss = null; E.bossBar.style.display = 'none';
     }
@@ -1099,15 +1101,9 @@ function hurt(e, d, hx, hy) {
   addP({ x: hx, y: hy, vx: 0, vy: 0, life: .12, max: .12, size: 7, shape: 'c', col: WHITE, add: true });
   return e.hp <= 0;
 }
-function coinValue() { return 2 + Math.floor(S.level / 3); }
-// Credita Fcoins aplicando o multiplicador do upgrade; guarda a parte fracionária para que
-// cada nível do upgrade tenha efeito real mesmo com moedas de valor pequeno.
-function addCoins(v) {
-  const g = v * coinMultOf(S.up.fcoin) + (S.coinFrac || 0), n = Math.floor(g + 1e-9);
-  S.coinFrac = g - n; S.coins += n;
-  return n;
-}
-const levelBonus = () => Math.round((10 + S.level * 4) * coinMultOf(S.up.fcoin));
+function coinValue() { return 1 + Math.floor(S.level / 4); }   // cada moeda vale pouco: Fcoins são escassas
+function addCoins(v) { S.coins += v; }
+const levelBonus = () => 6 + S.level * 2;                       // bônus por fase completa
 function dropCoins(x, y, n, spread = 90) {
   n = Math.min(n, 30);
   for (let i = 0; i < n; i++) {
@@ -1121,7 +1117,7 @@ function killEnemy(e) {
   if (e.kind === 'ast') {
     boom(e.x, e.y, e.r * 1.1, '255,180,110', GREY);
     S.score += [0, 10, 20, 40][e.size];
-    dropCoins(e.x, e.y, e.size === 1 ? (Math.random() < .5 ? 1 : 0) : e.coin);
+    dropCoins(e.x, e.y, e.size === 1 ? (Math.random() < .3 ? 1 : 0) : e.size === 2 ? (Math.random() < .55 ? 1 : 0) : e.coin);
     if (e.size > 1) for (let i = 0; i < 2; i++) {      // asteroides se dividem
       const sg = i ? 1 : -1;
       makeAsteroid(e.size - 1, e.x + sg * 10, e.y, e.vx + sg * rnd(40, 100), e.vy + rnd(-20, 40));
@@ -1135,12 +1131,12 @@ function killEnemy(e) {
 }
 
 function updateCoins(dt) {
-  const mr = magOf(S.up.thrust), all = L && L.collectAll;
+  const mr = magOf(S.up.magnet), pl = pullOf(S.up.magnet), all = L && L.collectAll;
   for (const c of coins) {
     c.age += dt;
     const dx = P.x - c.x, dy = P.y - c.y, d = Math.hypot(dx, dy) || 1;
     if (P.alive && (all || d < mr)) {                  // atração magnética
-      const k = all ? 1 : 1 - d / mr, sp = 260 + k * 700;
+      const k = all ? 1 : 1 - d / mr, sp = pl * .5 + k * pl * 1.6;
       const f = Math.min(1, dt * 8);
       c.vx += (dx / d * sp - c.vx) * f; c.vy += (dy / d * sp - c.vy) * f;
     } else {
@@ -1270,7 +1266,8 @@ function startLevel(n, full) {
   showScreen(null);
   E.hud.style.display = 'flex'; E.bossBar.style.display = 'none'; $('pauseBtn').style.display = 'flex';
   game.classList.add('playing');
-  const sub = isBoss ? '⚠ NAVE-MÃE À FRENTE' : n < 3 ? 'CAMPO DE ASTEROIDES' : 'INVASÃO ALIENÍGENA';
+  let sub = isBoss ? '⚠ NAVE-MÃE À FRENTE' : n < 3 ? 'CAMPO DE ASTEROIDES' : 'INVASÃO ALIENÍGENA';
+  if (n % 10 === 0) sub += ' · INIMIGOS MAIS RESISTENTES';
   banner('FASE ' + n, sub, 2200);
 }
 function completeLevel() {
@@ -1310,7 +1307,7 @@ function gameOver() {
   showScreen('over');
 }
 function newGame() {
-  S.up = newUp(); S.coins = 0; S.coinFrac = 0; S.score = 0; S.level = 1; S.full = true; P = null;
+  S.up = newUp(); S.coins = 0; S.score = 0; S.level = 1; S.full = true; P = null;
   startLevel(1, true);
 }
 $('startBtn').onclick = () => { Sfx.init(); Sfx.click(); newGame(); };
