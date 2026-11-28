@@ -273,7 +273,7 @@ let T = 0, paused = false, shake = 0, flashW = 0, flashR = 0, coinPulseAt = 0;
 let P = null, L = null, boss = null;
 let bullets = [], missiles = [], ebul = [], enemies = [], coins = [], parts = [];
 
-const newUp = () => ({ damage: 1, rate: 1, cannons: 1, missiles: 1, hull: 1, shield: 1, thrust: 1 });
+const newUp = () => ({ damage: 1, rate: 1, cannons: 1, missiles: 1, hull: 1, shield: 1, thrust: 1, fcoin: 1 });
 
 // Atributos por nível de upgrade (1 a 10)
 const dmgOf   = l => Math.round(10 * (1 + (l - 1) * .4));
@@ -285,7 +285,8 @@ const shOf    = l => 15 + (l - 1) * 15;
 const regenOf = l => 3 + (l - 1) * 2;
 const spdOf   = l => 560 + (l - 1) * 45;
 const magOf   = l => 60 + (l - 1) * 18;
-const costOf  = l => Math.round(80 * Math.pow(1.42, l - 1) / 5) * 5;
+const costOf  = l => Math.round(65 * Math.pow(1.42, l - 1) / 5) * 5;
+const coinMultOf = l => 1 + (l - 1) * .15;                 // multiplicador de Fcoins: ×1.00 até ×2.35
 
 const CANNON_NAMES = ['Canhão único', 'Tiro duplo', 'Tiro triplo', 'Triplo + laterais', 'Espalhado ×5',
                       'Espalhado ×5 + duplo', 'Espalhado ×7', 'Espalhado ×7 + duplo', 'Espalhado ×9', 'Tempestade ×13'];
@@ -320,7 +321,8 @@ const U = {
   missiles: { grp: 0, icon: '🚀', name: 'Mísseis Teleguiados', fx: l => l < 2 ? 'Desativado' : `${missN(l)}× a cada ${missInt(l).toFixed(1)}s` },
   hull:     { grp: 1, icon: '🛡️', name: 'Blindagem do Casco',  fx: l => hpOf(l) + ' HP' },
   shield:   { grp: 1, icon: '🔷', name: 'Escudo de Energia',   fx: l => shOf(l) + ' · +' + regenOf(l).toFixed(0) + '/s' },
-  thrust:   { grp: 1, icon: '🔥', name: 'Propulsores',         fx: l => `Vel ${spdOf(l)} · Ímã ${magOf(l)}` }
+  thrust:   { grp: 1, icon: '🔥', name: 'Propulsores',         fx: l => `Vel ${spdOf(l)} · Ímã ${magOf(l)}` },
+  fcoin:    { grp: 2, icon: '💰', name: 'Coletor de Fcoins',   fx: l => '×' + coinMultOf(l).toFixed(2) + ' Fcoins obtidas' }
 };
 
 /* ============================================================
@@ -786,7 +788,7 @@ function showHangar() {
 }
 function renderHangar() {
   let h = '';
-  ['ARMAMENTO', 'PROTEÇÃO'].forEach((gn, gi) => {
+  ['ARMAMENTO', 'PROTEÇÃO', 'ECONOMIA'].forEach((gn, gi) => {
     h += `<h3>${gn}</h3><div class="grid">`;
     for (const k in U) {
       const u = U[k]; if (u.grp !== gi) continue;
@@ -1098,6 +1100,14 @@ function hurt(e, d, hx, hy) {
   return e.hp <= 0;
 }
 function coinValue() { return 2 + Math.floor(S.level / 3); }
+// Credita Fcoins aplicando o multiplicador do upgrade; guarda a parte fracionária para que
+// cada nível do upgrade tenha efeito real mesmo com moedas de valor pequeno.
+function addCoins(v) {
+  const g = v * coinMultOf(S.up.fcoin) + (S.coinFrac || 0), n = Math.floor(g + 1e-9);
+  S.coinFrac = g - n; S.coins += n;
+  return n;
+}
+const levelBonus = () => Math.round((10 + S.level * 4) * coinMultOf(S.up.fcoin));
 function dropCoins(x, y, n, spread = 90) {
   n = Math.min(n, 30);
   for (let i = 0; i < n; i++) {
@@ -1139,7 +1149,7 @@ function updateCoins(dt) {
     }
     c.x += c.vx * dt; c.y += c.vy * dt;
     if (P.alive && d < 28) {                           // coleta
-      c.dead = true; S.coins += c.val;
+      c.dead = true; addCoins(c.val);
       pulseCoins(); Sfx.coin();
       sparks(c.x, c.y, 4, GOLD);
     } else if (c.y > H + 30) c.dead = true;
@@ -1267,7 +1277,7 @@ function completeLevel() {
   S.mode = 'clearing'; L.clearT = 3.4; L.collectAll = true;
   ebul = [];
   Sfx.levelUp();
-  banner('FASE COMPLETA!', `BÔNUS +${10 + S.level * 4} FCOINS`, 3000);
+  banner('FASE COMPLETA!', `BÔNUS +${levelBonus()} FCOINS`, 3000);
 }
 function progress(dt) {
   if (S.mode === 'playing' && P.alive && L.budget <= 0 && !L.bossPending) {
@@ -1282,8 +1292,8 @@ function progress(dt) {
   if (S.mode === 'clearing') {
     L.clearT -= dt;
     if (L.clearT <= 0) {
-      for (const c of coins) S.coins += c.val;           // moedas restantes entram automaticamente
-      S.coins += 10 + S.level * 4;
+      for (const c of coins) addCoins(c.val);            // moedas restantes entram automaticamente
+      S.coins += levelBonus();
       coins = [];
       P.hp = Math.min(P.maxHp, P.hp + P.maxHp * .25);     // reparo parcial entre fases
       S.level += 1;
@@ -1300,7 +1310,7 @@ function gameOver() {
   showScreen('over');
 }
 function newGame() {
-  S.up = newUp(); S.coins = 0; S.score = 0; S.level = 1; S.full = true; P = null;
+  S.up = newUp(); S.coins = 0; S.coinFrac = 0; S.score = 0; S.level = 1; S.full = true; P = null;
   startLevel(1, true);
 }
 $('startBtn').onclick = () => { Sfx.init(); Sfx.click(); newGame(); };
