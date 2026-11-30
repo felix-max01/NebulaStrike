@@ -120,6 +120,7 @@ body{display:flex;align-items:center;justify-content:center}
   <div class="screen show" id="menu">
     <div class="title">NEBULA<br>STRIKE</div>
     <div class="subtitle">DEFENDA A GALÁXIA</div>
+    <button class="btn alt" id="contBtn" style="display:none">Continuar</button>
     <button class="btn" id="startBtn">Iniciar missão</button>
     <div class="help">
       <b>Mouse / toque:</b> a nave segue o cursor ou seu dedo.<br>
@@ -268,6 +269,38 @@ const Sfx = (() => {
    ============================================================ */
 const S = { mode: 'menu', level: 1, score: 0, coins: 0, best: 0, up: null, snap: { coins: 0, score: 0 }, full: true };
 try { S.best = +localStorage.getItem('nebulaBest') || 0; } catch (e) {}
+
+/* ---- SAVE / CONTINUAR (localStorage) ----
+   Salva upgrades, Fcoins, pontos e a próxima fase sempre que você entra no Hangar,
+   compra um upgrade ou morre. Não salva no meio de uma fase: ao continuar, você volta
+   ao Hangar, na fase em que parou. */
+const SAVE_KEY = 'nebulaSave';
+function saveGame(score) {
+  if (!S.up) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1, up: S.up, coins: S.coins, level: S.level,
+      score: score == null ? S.score : score, t: Date.now()
+    }));
+  } catch (e) {}
+}
+function loadGame() {
+  try {
+    const d = JSON.parse(localStorage.getItem(SAVE_KEY));
+    if (!d || d.v !== 1 || !d.up) return null;
+    const up = newUp();                                   // valida e limita cada upgrade entre 1 e 10
+    for (const k in up) up[k] = Math.min(10, Math.max(1, Math.floor(+d.up[k]) || 1));
+    return { up, coins: Math.max(0, Math.floor(+d.coins) || 0),
+             score: Math.max(0, Math.floor(+d.score) || 0), level: Math.max(1, Math.floor(+d.level) || 1) };
+  } catch (e) { return null; }
+}
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+function refreshMenu() {
+  const d = loadGame(), c = $('contBtn');
+  c.style.display = d ? '' : 'none';
+  if (d) c.textContent = 'Continuar · Fase ' + d.level;
+  $('startBtn').textContent = d ? 'Novo jogo' : 'Iniciar missão';
+}
 
 let T = 0, paused = false, shake = 0, flashW = 0, flashR = 0, coinPulseAt = 0;
 let P = null, L = null, boss = null;
@@ -724,7 +757,7 @@ addEventListener('keydown', e => {
   keys[k] = true; keys.used = true;
   if (k === 'p' || k === 'escape') setPause(!paused);
   if (k === 'm') toggleMute();
-  if ((k === 'enter' || k === ' ') && S.mode === 'menu') $('startBtn').click();
+  if ((k === 'enter' || k === ' ') && S.mode === 'menu') $(loadGame() ? 'contBtn' : 'startBtn').click();
 });
 addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
@@ -784,6 +817,7 @@ $('resumeBtn').onclick = () => { Sfx.click(); setPause(false); };
    ============================================================ */
 function showHangar() {
   S.mode = 'hangar'; game.classList.remove('playing');
+  saveGame();                                            // ponto de save: entrada no Hangar
   E.hud.style.display = 'none'; E.bossBar.style.display = 'none'; $('pauseBtn').style.display = 'none';
   renderHangar(); showScreen('hangar');
   $('hangar').scrollTop = 0;
@@ -815,7 +849,7 @@ $('hangarBody').addEventListener('click', e => {
   if (S.coins < c) { Sfx.deny(); return; }
   S.coins -= c; S.up[k] = l + 1;
   if (P && k === 'hull') P.hp += hpOf(l + 1) - hpOf(l);   // casco novo já vem com a vida extra
-  Sfx.buy(); renderHangar();
+  Sfx.buy(); renderHangar(); saveGame();
 });
 $('launchBtn').onclick = () => { Sfx.click(); startLevel(S.level, S.full); };
 
@@ -1301,6 +1335,7 @@ function progress(dt) {
 function gameOver() {
   S.mode = 'gameover'; game.classList.remove('playing');
   Sfx.gameOver();
+  saveGame(S.snap.score);                                // Fcoins coletadas ficam salvas; pontos voltam ao início da fase
   if (S.score > S.best) { S.best = S.score; try { localStorage.setItem('nebulaBest', S.best); } catch (e) {} }
   E.hud.style.display = 'none'; E.bossBar.style.display = 'none'; $('pauseBtn').style.display = 'none';
   $('oLv').textContent = S.level; $('oSc').textContent = S.score; $('oBest').textContent = S.best;
@@ -1308,10 +1343,25 @@ function gameOver() {
 }
 function newGame() {
   S.up = newUp(); S.coins = 0; S.score = 0; S.level = 1; S.full = true; P = null;
+  clearSave();                                           // novo jogo apaga o save anterior
   startLevel(1, true);
 }
-$('startBtn').onclick = () => { Sfx.init(); Sfx.click(); newGame(); };
-$('newBtn').onclick = () => { Sfx.click(); newGame(); };
+$('startBtn').onclick = () => {
+  Sfx.init();
+  if (loadGame() && !confirm('Começar um novo jogo? O progresso salvo será apagado.')) return;
+  Sfx.click(); newGame();
+};
+$('contBtn').onclick = () => {
+  Sfx.init(); Sfx.click();
+  const d = loadGame();
+  if (!d) { refreshMenu(); return; }
+  S.up = d.up; S.coins = d.coins; S.score = d.score; S.level = d.level; S.full = true; P = null;
+  showHangar();                                          // continua pelo Hangar, na fase em que parou
+};
+$('newBtn').onclick = () => {
+  if (!confirm('Começar do zero? Você perderá os upgrades e o progresso salvo.')) return;
+  Sfx.click(); newGame();
+};
 $('retryBtn').onclick = () => {
   Sfx.click();
   S.score = S.snap.score; S.full = true;   // as Fcoins coletadas ficam na carteira; só os pontos voltam
@@ -1452,6 +1502,7 @@ function frame(now) {
    ============================================================ */
 buildSprites();
 genNebula(1);
+refreshMenu();
 $('bestTxt').innerHTML = S.best ? `Recorde: <b>${S.best}</b> pts` : '';
 requestAnimationFrame(frame);
 })();
